@@ -1,77 +1,70 @@
-
+#include "inc/boot.hpp"
 #include "inc/stdlib.hpp"
+using namespace Hal;
 namespace kernel
 {
-    int currline = 0;
+    int linecounter = 0;
+
     extern "C" void BeforeRun()
     {
-        //you could also init the Virtual file system doing:
-        //File::InitVfs("0:"); - It automaticly creates an partition if there isnt any
-        //Storage drivers currently supported:
-        //ACHI SATA        
-        
-        KernelConsole::SetForegroundColor(ConsoleColor::Yellow);
-        std::cout("\r\nCppos booted succesfully!\r\n");
-        KernelConsole::SetForegroundColor(ConsoleColor::White);
+        //You can initialize the VFS here:
+        //File::InitVFS("0:"); //IT MUST BE 0: OR IT WONT WORK
+        //the storage drivers currently are: ACHI (SATA)
+        std::cout("CPPOS sdk booted succesfully\r\n");
     }
-
-
-
     extern "C" void Run()
     {
-        currline++;
-        KernelConsole::SetBackgroundColor(ConsoleColor::Blue);
-        std::cout(Directory::GetCurrentDirectory()); //This doesnt print anything if the VFS isnt initialized
+        linecounter++;
+        std::cout(Directory::GetCurrentDirectory()); // this doesnt print anything if there isnt any drives connected
         std::cout("> ");
         
-        KernelConsole::SetBackgroundColor(ConsoleColor::Black);
         string input = std::readline();
-        if (input[0] == '\0')
-        {
+        if(std::is_null_or_empty(input))
             return;
-        }
-        
-
         else if(std::strcmp(input, "help") == 0)
         {
-            std::cout("Available commands:\r\n");
-            std::cout("halt     - Halts the host\r\n");
-            std::cout("about     -  Shows information\r\n");
-            std::cout("clear     - Clears the main display\r\n");
-            std::cout("nocurs     - Disables the cursor\r\n");
-            std::cout("curs     - Enables the main cursor\r\n");
+            string help[] = 
+            {
+                "   help - displays this text   info - shows information\r\n",
+                "   cls  - Clears the screen    quit  - shutdowns the kernel\r\n",
+                "   exep - divides 10/0         reboot  - reboots the kernel\r\n"
+            };
+            std::cout("Avaible commands:\r\n");
+            for(string cmd : help)
+            {
+                std::cout(cmd);
+            }
         }
-        else if (std::strcmp(input, "halt") == 0)
+        else if(std::strcmp(input, "reboot") == 0)
         {
-            Hal::Power::Halt();
+            Power::Reboot();
         }
-        else if(std::strcmp(input,"nocurs") == 0)
+        else if(std::strcmp(input, "exep") == 0)
         {
-        KernelConsole::DisableCursor();
+            int num1 = 0;
+            int num2 = 10;
+            std::cout(num2 / num1);
         }
-        else if(std::strcmp(input,"curs") == 0)
+        else if(std::strcmp(input, "info") == 0)
         {
-            KernelConsole::EnableCursor();
-        }
-        else if (std::strcmp(input, "about") == 0)
-        {
-            std::cout("This os was made using Cppos sdk\r\n  | Version of Cppos is ");
+
+            std::cout("This kernel was made in cppos sdk version ");
             std::cout(std::version);
-            std::cout("\r\n");
+            std::cout("!\r\n");
         }
-        else if (std::strcmp(input, "clear") == 0)
+        else if(std::strcmp(input, "cls") == 0)
         {
             std::cls();
         }
+        else if(std::strcmp(input, "quit") == 0)
+        {
+            std::cls();
+            std::cout("quitting...");
+            Power::Shutdown();
+        }
         else
         {
-            KernelConsole::SetForegroundColor(ConsoleColor::Red);
-            std::cout("Unknown command given to shell input '");
-            std::cout(input);
-            std::cout("' At line: ");
-            std::cout(currline);
-            std::cout("\r\n");
-            KernelConsole::SetForegroundColor(ConsoleColor::White);
+            std::cout("Unknown command\r\n");
         }
     }
 }

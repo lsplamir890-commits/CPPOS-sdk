@@ -3,7 +3,6 @@
 
 #include "ahci.h"
 
-// Find a free command list slot
 int find_cmdslot(HBA_PORT *port);
 
 #endif

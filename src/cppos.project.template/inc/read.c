@@ -31,7 +31,7 @@ int sata_read(HBA_PORT *port, uint32_t startl, uint32_t starth, uint32_t count, 
         HBA_CMD_HEADER *cmdheader = (HBA_CMD_HEADER *)ahci_clb_buf;
         cmdheader += slot;
         cmdheader->cfl = sizeof(FIS_REG_H2D) / sizeof(uint32_t);
-        cmdheader->w = 0; // Read from device
+        cmdheader->w = 0; 
         cmdheader->prdtl = 1;
 
         HBA_CMD_TBL *cmdtbl = (HBA_CMD_TBL *)ahci_ctba_buf[slot];
@@ -51,7 +51,7 @@ int sata_read(HBA_PORT *port, uint32_t startl, uint32_t starth, uint32_t count, 
         cmdfis->lba0 = (uint8_t)(lba & 0xFF);
         cmdfis->lba1 = (uint8_t)((lba >> 8) & 0xFF);
         cmdfis->lba2 = (uint8_t)((lba >> 16) & 0xFF);
-        cmdfis->device = 1 << 6; // LBA mode
+        cmdfis->device = 1 << 6; 
 
         cmdfis->lba3 = (uint8_t)((lba >> 24) & 0xFF);
         cmdfis->lba4 = (uint8_t)((lba >> 32) & 0xFF);

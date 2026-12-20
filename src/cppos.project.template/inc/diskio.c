@@ -5,7 +5,6 @@
 #include "read.h"
 #include "write.h"
 
-// Set this to your detected SATA port during AHCI initialization
 extern HBA_PORT *active_sata_port;
 
 DSTATUS disk_status (

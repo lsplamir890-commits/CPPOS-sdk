@@ -8,7 +8,6 @@ extern "C" {
     void *memset(void *s, int c, size_t n);
 }
 
-// Limine requests to get HHDM offset and Kernel physical/virtual base addresses
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request ahci_hhdm_req = {
     .id = LIMINE_HHDM_REQUEST_ID,
@@ -22,11 +21,9 @@ static volatile struct limine_executable_address_request ahci_kaddr_req = {
 };
 
 
-// Global active SATA port & HHDM offset used by diskio.c, read.c, write.c
 extern "C" HBA_PORT *active_sata_port = nullptr;
 extern "C" uint64_t ahci_hhdm_offset = 0;
 
-// 4KB-aligned static DMA structures
 extern "C" {
     alignas(4096) uint8_t ahci_clb_buf[1024];
     alignas(4096) uint8_t ahci_fb_buf[256];
@@ -34,7 +31,6 @@ extern "C" {
 }
 
 
-// Static page tables for mapping BAR5 MMIO
 alignas(4096) static uint64_t ahci_pdpt[512] = {};
 alignas(4096) static uint64_t ahci_pd[512] = {};
 alignas(4096) static uint64_t ahci_pt[512] = {};
@@ -66,7 +62,6 @@ static void map_mmio(uint64_t phys, size_t size) {
     if (!(p_pdpt[pdpt_i] & 1)) p_pdpt[pdpt_i] = ahci_virt_to_phys(ahci_pd) | 3;
     uint64_t *p_pd = reinterpret_cast<uint64_t *>((p_pdpt[pdpt_i] & ~0xFFFULL) + ahci_hhdm_offset);
 
-    // If Limine already mapped this as a 2MB huge page, just set CacheDisable and return
     if (p_pd[pd_i] & (1ULL << 7)) {
         p_pd[pd_i] |= (1ULL << 4);
         asm volatile("invlpg (%0)" : : "r"(virt) : "memory");
@@ -80,7 +75,7 @@ static void map_mmio(uint64_t phys, size_t size) {
         uint64_t p = (phys + off) & ~0xFFFULL;
         uint64_t v = p + ahci_hhdm_offset;
         size_t pt_i = (v >> 12) & 0x1FF;
-        p_pt[pt_i] = p | (1ULL << 0) | (1ULL << 1) | (1ULL << 4); // Present | RW | CacheDisable
+        p_pt[pt_i] = p | (1ULL << 0) | (1ULL << 1) | (1ULL << 4); 
         asm volatile("invlpg (%0)" : : "r"(v) : "memory");
     }
 }
@@ -112,11 +107,11 @@ static void pci_write32(uint8_t bus, uint8_t slot, uint8_t func, uint8_t offset,
 }
 
 static void stop_cmd(HBA_PORT *port) {
-    port->cmd &= ~(1U << 0); // Clear ST
-    port->cmd &= ~(1U << 4); // Clear FRE
+    port->cmd &= ~(1U << 0); 
+    port->cmd &= ~(1U << 4); 
     while (true) {
-        if (port->cmd & (1U << 14)) continue; // FR
-        if (port->cmd & (1U << 15)) continue; // CR
+        if (port->cmd & (1U << 14)) continue; 
+        if (port->cmd & (1U << 15)) continue;
         break;
     }
 }

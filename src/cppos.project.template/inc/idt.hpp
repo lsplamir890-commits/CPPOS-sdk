@@ -98,36 +98,7 @@ __attribute__((naked)) static void mouse_irq_stub() {
     // Print cr2 in hex if you have a hex printer, or panic with specific label:
     KernelConsole::Panic("PAGE_FAULT (14)");
 }
-    extern "C" uint64_t syscall_handler_cpp(uint64_t num, uint64_t arg1, uint64_t arg2, uint64_t arg3) {
-        switch (num) {
-            case 1: // Syscall 1: Print string (arg1 = const char*)
-                std::cout((const char*)arg1);
-                return 0;
-case 2: // Syscall 2: Read file (arg1 = path)
-    return (uint64_t)File::Read(string((const char*)arg1));
-case 3: // Syscall 3: Delete file (arg1 = path)
-    return (uint64_t)File::Delete(string((const char*)arg1));
-
-            default:
-                return (uint64_t)-1;
-        }
-    }
-
-__attribute__((naked)) static void syscall_irq_stub() {
-    asm volatile(
-        "push %%rcx; push %%rdx; push %%rsi; push %%rdi;"
-        "push %%r8;  push %%r9;  push %%r10; push %%r11;"
-        "mov %%rdx, %%rcx;"  // arg3 (RDX) -> RCX
-        "mov %%rsi, %%rdx;"  // arg2 (RSI) -> RDX
-        "mov %%rdi, %%rsi;"  // arg1 (RDI) -> RSI
-        "mov %%rax, %%rdi;"  // num  (RAX) -> RDI
-        "call syscall_handler_cpp;"
-        "pop %%r11;  pop %%r10;  pop %%r9;   pop %%r8;"
-        "pop %%rdi;  pop %%rsi;  pop %%rdx;  pop %%rcx;"
-        "iretq;"
-        ::: "memory"
-    );
-}
+    
 
 
 static void panic_gpf() { KernelConsole::Panic("GENERAL_PROTECTION_FAULT (13)"); }
@@ -181,7 +152,6 @@ set_gate(14, (void*)panic_pf);
 
         set_gate(33, (void*)keyboard_irq_stub);
         set_gate(44, (void*)mouse_irq_stub);
-        set_gate(0x80, (void*)syscall_irq_stub);
         asm volatile("lidt %0" : : "m"(idtr));
         asm volatile("sti");
     }

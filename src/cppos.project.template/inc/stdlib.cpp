@@ -1,3 +1,5 @@
+
+#define LIMINE_API_REVISION 3
 #include "limine.h"
 typedef unsigned int uint32_t;
 #include "flanterm.h"
@@ -11,6 +13,13 @@ extern "C" {
 
 #include "string.h"
 #include <stdint.h>
+
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_efi_system_table_request efi_sys_table_request = {
+    .id = LIMINE_EFI_SYSTEM_TABLE_REQUEST_ID,
+    .revision = 0
+};
 alignas(8) __attribute__((used))
 static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
@@ -22,7 +31,9 @@ namespace std {
 volatile char key_buf[64];
 volatile int  key_head = 0, key_tail = 0;
 
-
+    bool is_null_or_empty(string s) {
+        return s == NULL || s[0] == '\0';
+    }
     void init() {
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
         
@@ -46,11 +57,24 @@ volatile int  key_head = 0, key_tail = 0;
     }
 
 
+
     void cout(const char* text) {
         size_t len = 0;
         while (text[len] != '\0') len++;
         flanterm_write(ft_ctx, text, len);
         
+    }
+    void cout(uint64_t val) {
+        char buf[19];
+        const char* hex = "0123456789ABCDEF";
+        buf[0] = '0';
+        buf[1] = 'x';
+        for (int i = 15; i >= 0; i--) {
+            buf[2 + i] = hex[val & 0xF];
+            val >>= 4;
+        }
+        buf[18] = '\0';
+        cout(buf); 
     }
     void cout(int num) {
         if (num < 0) {
@@ -147,12 +171,20 @@ string get_arg(const char* a, int arg) {
     buf[i] = '\0';
     return (string)buf;
 }
-
+    KernelResultForCppos DisableCanvas()
+    {
+        KernelConsole::EnableCursor();
+        std::cls();
+        Canvas::Clear();
+        std::cout(std::version);
+        std::cout("\r\n");
+        return K_RES_OK;
+    }
 
 }
 namespace Canvas {
     static uint32_t backbuffer[1920 * 1080];
-
+    bool IsModified = false;
     
 
     void Init() {
@@ -162,6 +194,7 @@ namespace Canvas {
         KernelConsole::SetBackgroundColor(ConsoleColor::Black);
         std::cls();
         KernelConsole::DisableCursor();
+         IsModified = true;
     }
 
     void DrawPixel(uint64_t x, uint64_t y, ConsoleColor color) {
@@ -169,6 +202,7 @@ namespace Canvas {
         if (x >= fb->width || y >= fb->height) return;
 
         backbuffer[y * (fb->pitch / 4) + x] = console_rgb[color];
+         IsModified = true;
     }
 
     void DrawRect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, ConsoleColor color) {
@@ -177,7 +211,16 @@ namespace Canvas {
                 DrawPixel(x + dx, y + dy, color);
             }
         }
+         IsModified = true;
     }
+     bool IsMouseOn(int x, int y, int width, int height)
+        {
+            int mx = MouseManager::X;
+            int my = MouseManager::Y;
+
+            return (mx >= x && mx < (x + width) &&
+                    my >= y && my < (y + height));
+        }
 
     void Clear(ConsoleColor color) {
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
@@ -189,17 +232,145 @@ namespace Canvas {
         for (uint64_t i = 0; i < qwords; i++) {
             buf64[i] = rgb64;
         }
+        IsModified = true;
     }
 
     void Display() {
-        struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
-        uint64_t* dst = (uint64_t*)fb->address;
-        uint64_t* src = (uint64_t*)backbuffer;
-        uint64_t qwords = (fb->pitch * fb->height) / 8;
+        if(IsModified)
+        {
+            struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+            uint64_t* dst = (uint64_t*)fb->address;
+            uint64_t* src = (uint64_t*)backbuffer;
+            uint64_t qwords = (fb->pitch * fb->height) / 8;
 
-        for (uint64_t i = 0; i < qwords; i++) {
-            dst[i] = src[i];
+            for (uint64_t i = 0; i < qwords; i++) {
+                dst[i] = src[i];
+            }
+            IsModified = false;
         }
+
+    }
+    void DrawBMP24(const char* bmp_raw, int dest_x, int dest_y, int dest_w, int dest_h) {
+        const uint8_t* bmp = reinterpret_cast<const uint8_t*>(bmp_raw);
+        if (bmp[0] != 'B' || bmp[1] != 'M') return;
+
+        struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+        uint32_t pitch_pixels = fb->pitch / 4;
+
+        uint32_t data_offset = *(const uint32_t*)(bmp + 10);
+        int32_t  bmp_w       = *(const int32_t*)(bmp + 18);
+        int32_t  bmp_h       = *(const int32_t*)(bmp + 22);
+
+        int row_stride = (bmp_w * 3 + 3) & ~3;
+        const uint8_t* pixels = bmp + data_offset;
+
+        for (int y = 0; y < dest_h; y++) {
+            uint64_t screen_y = dest_y + y;
+            if (screen_y >= fb->height) continue;
+
+            int src_y = (y * bmp_h) / dest_h;
+            const uint8_t* row = pixels + (bmp_h - 1 - src_y) * row_stride;
+
+            for (int x = 0; x < dest_w; x++) {
+                uint64_t screen_x = dest_x + x;
+                if (screen_x >= fb->width) continue;
+
+                int src_x = (x * bmp_w) / dest_w;
+
+                uint8_t b = row[src_x * 3 + 0];
+                uint8_t g = row[src_x * 3 + 1];
+                uint8_t r = row[src_x * 3 + 2];
+
+                backbuffer[screen_y * pitch_pixels + screen_x] = (r << 16) | (g << 8) | b;
+            }
+        }
+        IsModified = true;
+    }
+    void DrawBMP(const char* bmp_raw, int dest_x, int dest_y, int dest_w, int dest_h) {
+        const uint8_t* bmp = reinterpret_cast<const uint8_t*>(bmp_raw);
+        if (bmp[0] != 'B' || bmp[1] != 'M') return;
+
+        struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+        uint32_t pitch_pixels = fb->pitch / 4;
+
+        uint32_t data_offset = *(const uint32_t*)(bmp + 10);
+        int32_t  bmp_w       = *(const int32_t*)(bmp + 18);
+        int32_t  raw_h       = *(const int32_t*)(bmp + 22);
+        uint16_t bpp         = *(const uint16_t*)(bmp + 28);
+
+        if (bpp != 24 && bpp != 32) return;
+
+        bool bottom_up = raw_h > 0;
+        int32_t bmp_h = bottom_up ? raw_h : -raw_h;
+
+        int bytes_per_px = bpp / 8;
+        int row_stride = (bmp_w * bytes_per_px + 3) & ~3;
+        const uint8_t* pixels = bmp + data_offset;
+
+        for (int y = 0; y < dest_h; y++) {
+            uint64_t screen_y = dest_y + y;
+            if (screen_y >= fb->height) continue;
+
+            int src_y = (y * bmp_h) / dest_h;
+            int row_index = bottom_up ? (bmp_h - 1 - src_y) : src_y;
+            const uint8_t* row = pixels + row_index * row_stride;
+
+            for (int x = 0; x < dest_w; x++) {
+                uint64_t screen_x = dest_x + x;
+                if (screen_x >= fb->width) continue;
+
+                int src_x = (x * bmp_w) / dest_w;
+                const uint8_t* px = row + src_x * bytes_per_px;
+
+                if (bpp == 32 && px[3] == 0) continue;
+
+                uint8_t b = px[0];
+                uint8_t g = px[1];
+                uint8_t r = px[2];
+
+                backbuffer[screen_y * pitch_pixels + screen_x] = (r << 16) | (g << 8) | b;
+            }
+        }
+        IsModified = true;
+    }
+
+    void DrawBMP32(const char* bmp_raw, int dest_x, int dest_y, int dest_w, int dest_h) {
+        const uint8_t* bmp = reinterpret_cast<const uint8_t*>(bmp_raw);
+        if (bmp[0] != 'B' || bmp[1] != 'M') return;
+
+        struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+        uint32_t pitch_pixels = fb->pitch / 4;
+
+        uint32_t data_offset = *(const uint32_t*)(bmp + 10);
+        int32_t  bmp_w       = *(const int32_t*)(bmp + 18);
+        int32_t  bmp_h       = *(const int32_t*)(bmp + 22);
+
+        const uint8_t* pixels = bmp + data_offset;
+
+        for (int y = 0; y < dest_h; y++) {
+            uint64_t screen_y = dest_y + y;
+            if (screen_y >= fb->height) continue;
+
+            int src_y = (y * bmp_h) / dest_h;
+            const uint8_t* row = pixels + (bmp_h - 1 - src_y) * (bmp_w * 4);
+
+            for (int x = 0; x < dest_w; x++) {
+                uint64_t screen_x = dest_x + x;
+                if (screen_x >= fb->width) continue;
+
+                int src_x = (x * bmp_w) / dest_w;
+
+                uint8_t b = row[src_x * 4 + 0];
+                uint8_t g = row[src_x * 4 + 1];
+                uint8_t r = row[src_x * 4 + 2];
+                uint8_t a = row[src_x * 4 + 3];
+
+                if (a == 0) continue;
+
+                backbuffer[screen_y * pitch_pixels + screen_x] = (r << 16) | (g << 8) | b;
+            }
+        }
+        IsModified = true;
     }
 
 }
@@ -207,6 +378,15 @@ namespace Canvas {
 namespace File
 {
     FATFS fs;
+    bool Exists(string path)
+    {
+        FIL fil;
+        if (f_open(&fil, path, FA_READ) == FR_OK) {
+            f_close(&fil);
+            return true;
+        }
+        return false;
+    }
     void InitVFS(string mount)
     {
         ahci_init();
@@ -312,7 +492,15 @@ namespace Directory
         cwd[0] = '\0';
         return cwd;
     }
-
+    bool Exists(string path)
+    {
+        DIR dir;
+        if (f_opendir(&dir, path) == FR_OK) {
+            f_closedir(&dir);
+            return true;
+        }
+        return false;
+    }
     FRESULT SetDirectory(string path)
     {
         return f_chdir(path);
@@ -448,9 +636,51 @@ namespace KernelConsole
 }
 namespace Hal
 {
+    enum EFI_RESET_TYPE {
+    EfiResetCold = 0,
+    EfiResetWarm = 1,
+    EfiResetShutdown = 2
+    };
+
+    struct EFI_RUNTIME_SERVICES {
+        char _pad[24 + 10 * 8]; 
+        void (__attribute__((ms_abi)) *ResetSystem)(
+            EFI_RESET_TYPE ResetType,
+            uint64_t ResetStatus,
+            size_t DataSize,
+            void* ResetData
+        );
+    };
+
+    struct EFI_SYSTEM_TABLE {
+        char _pad[24 + 16 + 48];
+        EFI_RUNTIME_SERVICES* RuntimeServices;
+    };
+    void uefi_reset(EFI_RESET_TYPE type) {
+        if (efi_sys_table_request.response != nullptr) {
+            auto* sys_table = (EFI_SYSTEM_TABLE*)efi_sys_table_request.response->address;
+
+            if (sys_table && sys_table->RuntimeServices) {
+                asm volatile("cli");
+                sys_table->RuntimeServices->ResetSystem(type, 0, 0, nullptr);
+            }
+        }
+
+        while (1) asm volatile("hlt");
+    }
+
+
+
     namespace Power
     {
-        //TODO: REBOOT AND SHUTDOWN
+        void Reboot()
+        {
+            uefi_reset(EfiResetCold);
+        }
+        void Shutdown()
+        {
+            uefi_reset(EfiResetShutdown);
+        }
         void Halt()
         {
             for(;;)

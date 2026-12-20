@@ -3,10 +3,10 @@ set projname=%cd%
 set zig=%1
 cd ..
 cd obj
-for %%f in (..\*.cpp) do %zig% c++ -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
-for %%f in (..\inc\*.cpp) do %zig% c++ -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
-for %%f in (..\inc\*.c) do %zig% cc -target x86_64-freestanding-none -ffreestanding -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
-for %%f in (..\inc\flanterm_backends\*.c) do %zig% cc -target x86_64-freestanding-none -ffreestanding -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
+for %%f in (..\*.cpp) do %zig% c++ -std=c++26 -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
+for %%f in (..\inc\*.cpp) do %zig% c++ -std=c++26 -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
+for %%f in (..\inc\*.c) do %zig% cc  -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
+for %%f in (..\inc\flanterm_backends\*.c) do %zig% cc -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
 cd ..
 setlocal enabledelayedexpansion
 for %%f in (obj\*.o) do set "OBJS=!OBJS! "%%f""
