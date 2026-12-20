@@ -14,3 +14,6 @@ for %%f in (obj\*.o) do set "OBJS=!OBJS! "%%f""
 cd bin/cppos
 del isoroot\boot\kernel.elf
 copy kernel.elf isoroot\boot\kernel.elf > nul
+del isoroot\boot\limine\limine.conf > nul
+cd ../..
+copy bootloader\limine.conf bin\cppos\isoroot\boot\limine\limine.conf
