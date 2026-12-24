@@ -9,7 +9,7 @@ extern "C" {
 }
 
 __attribute__((used, section(".limine_requests")))
-static volatile struct limine_hhdm_request ahci_hhdm_req = {
+volatile struct limine_hhdm_request ahci_hhdm_req = {
     .id = LIMINE_HHDM_REQUEST_ID,
     .revision = 0
 };
@@ -124,7 +124,7 @@ static void start_cmd(HBA_PORT *port) {
 
 extern "C" int ahci_init(void) {
     if (!ahci_hhdm_req.response || !ahci_kaddr_req.response) {
-        KernelConsole::Panic("unknown");
+        KernelConsole::Panic("NO HHDM/ACHI RESPONSE\r\nFATAL");
         return 0;
     }
 
@@ -159,7 +159,7 @@ extern "C" int ahci_init(void) {
     }
 
     if (!abar_phys) {
-        KernelConsole::Panic("NO SATA DRIVE FOUND");
+        KernelConsole::Panic("NO SATA DRIVE FOUND WHILE SEARCHING\r\nNO CONTROLLER AVAIBLE");
         return 0;
     }
 
@@ -207,12 +207,12 @@ extern "C" int ahci_init(void) {
 
                 start_cmd(port);
                 active_sata_port = port;
-                std::cout("Ready!\r\n");
+                std::cout("SATA drive ready! Initialize VFS for filesystem\r\n");
                 return 1;
             }
         }
     }
 
-    KernelConsole::Panic("Controller found but no drive attached");
+    KernelConsole::Panic("CONTROLLER WAS FOUND\r\nNO DRIVE WAS CONNECTED\r\n");
     return 0;
 }

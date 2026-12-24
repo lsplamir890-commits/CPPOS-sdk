@@ -3,7 +3,7 @@ set projname=%cd%
 set zig=%1
 cd ..
 cd obj
-for %%f in (..\*.cpp) do %zig% c++ -std=c++26 -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
+for %%f in (..\*.cpp) do %zig% c++ -std=c++26 -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -mcmodel=kernel -fno-sanitize=undefined -I../inc -c "%%f"
 for %%f in (..\inc\*.cpp) do %zig% c++ -std=c++26 -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
 for %%f in (..\inc\*.c) do %zig% cc  -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"
 for %%f in (..\inc\flanterm_backends\*.c) do %zig% cc -Wno-c23-extensions -target x86_64-freestanding-none -ffreestanding -mno-red-zone -fno-sanitize=undefined -I../inc -c "%%f"

@@ -1,7 +1,6 @@
 #pragma once
 #include <stdint.h>
 #include "stdlib.hpp"
-
 extern "C" void keyboard_handler_cpp();
     extern "C" void mouse_handler_cpp();
 namespace idt {
@@ -91,28 +90,55 @@ __attribute__((naked)) static void mouse_irq_stub() {
         asm volatile("iretq;");
     }
     static void default_panic() {
-        KernelConsole::Panic("CPU_EXCEPTION");
+        KernelConsole::Panic("DEFAULT_PANIC() A GATE WAS CALLED THAT WASNT REGISTERED\r\nRING 0 PANIC TYPE");
     }static void panic_pf() {
     uint64_t cr2;
     asm volatile("mov %%cr2, %0" : "=r"(cr2));
     // Print cr2 in hex if you have a hex printer, or panic with specific label:
-    KernelConsole::Panic("PAGE_FAULT (14)");
+    KernelConsole::Panic("PAGE_FAULT\r\nNO DUMP AVAIBLE");
 }
     
 
+struct InterruptFrame {
+    uint64_t error_code; // pushed by CPU for #GP (vector 13)
+    uint64_t rip;
+    uint64_t cs;
+    uint64_t rflags;
+    uint64_t rsp;
+    uint64_t ss;
+};
 
-static void panic_gpf() { KernelConsole::Panic("GENERAL_PROTECTION_FAULT (13)"); }
-static void panic_ud()  { KernelConsole::Panic("INVALID_OPCODE (6)"); }
-static void panic_df()  { KernelConsole::Panic("DOUBLE_FAULT (8)"); }
+extern "C" __attribute__((used)) inline void panic_gpf_cpp(InterruptFrame* frame) {
+    if (UserSpace::g_in_user && (frame->cs & 3) == 3) {
+        std::cout("CPPOS_SDK USERLAND WILL NOW TERMINATE THE CURRENT APPLICATION AS IT PERFOMED AN GENERAL PROTECTION FAULT\r\n");
+        UserSpace::TerminateCurrentApp();
+    }
 
+    KernelConsole::Panic("GENERAL_PROTECTION_FAULT\r\nNO DUMP AVAIBALE");
+}
 
+static void panic_ud()  { KernelConsole::Panic("INVALID_OPCODE"); }
+static void panic_df()  { KernelConsole::Panic("DOUBLE_FAULT"); }
+
+__attribute__((naked)) static void gpf_irq_stub() {
+    asm volatile(
+        "mov %%rsp, %%rcx;"
+        "mov %%rsp, %%rdi;"
+        "and $-16, %%rsp;"
+        "sub $32, %%rsp;"
+        "cld;"
+        "call panic_gpf_cpp;"
+        "hlt;"
+        ::: "memory"
+    );
+}
     inline void init() {
         for (int i = 0; i < 32; i++) {
             set_gate(i, (void*)default_panic);
         }
         set_gate(6,  (void*)panic_ud);
 set_gate(8,  (void*)panic_df);
-set_gate(13, (void*)panic_gpf);
+set_gate(13, (void*)gpf_irq_stub);
 set_gate(14, (void*)panic_pf);
 
 

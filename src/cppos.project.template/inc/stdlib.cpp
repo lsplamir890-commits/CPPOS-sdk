@@ -13,7 +13,7 @@ extern "C" {
 
 #include "string.h"
 #include <stdint.h>
-
+#include "userland.hpp"
 
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_efi_system_table_request efi_sys_table_request = {
@@ -173,9 +173,10 @@ string get_arg(const char* a, int arg) {
 }
     KernelResultForCppos DisableCanvas()
     {
+        Canvas::Clear();
+        Canvas::Display();
         KernelConsole::EnableCursor();
         std::cls();
-        Canvas::Clear();
         std::cout(std::version);
         std::cout("\r\n");
         return K_RES_OK;
@@ -197,15 +198,15 @@ namespace Canvas {
          IsModified = true;
     }
 
-    void DrawPixel(uint64_t x, uint64_t y, ConsoleColor color) {
+    void DrawPixel(uint64_t x, uint64_t y, Colors color) {
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
         if (x >= fb->width || y >= fb->height) return;
 
-        backbuffer[y * (fb->pitch / 4) + x] = console_rgb[color];
-         IsModified = true;
-    }
+        backbuffer[y * (fb->pitch / 4) + x] = static_cast<uint32_t>(color);
 
-    void DrawRect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, ConsoleColor color) {
+        IsModified = true;
+    }
+    void DrawRect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, Colors color) {
         for (uint64_t dy = 0; dy < height; dy++) {
             for (uint64_t dx = 0; dx < width; dx++) {
                 DrawPixel(x + dx, y + dy, color);
@@ -222,9 +223,9 @@ namespace Canvas {
                     my >= y && my < (y + height));
         }
 
-    void Clear(ConsoleColor color) {
+    void Clear(Colors color) {
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
-        uint32_t rgb = console_rgb[color];
+        uint32_t rgb = static_cast<uint32_t>(color);
         uint64_t rgb64 = ((uint64_t)rgb << 32) | rgb;
         uint64_t* buf64 = (uint64_t*)backbuffer;
         uint64_t qwords = ((fb->pitch / 4) * fb->height) / 2;
@@ -396,14 +397,14 @@ namespace File
             static BYTE work[4096];
             res = f_mkfs(mount, 0, work, sizeof(work));
             if (res != FR_OK) {
-                KernelConsole::Panic("Failed to format drive!");
+                KernelConsole::Panic("FORMAT_FAIL\r\nTHE VFS FAILED WHILE TRYING TO FORMAT A PARTITION");
                 return;
             }
             res = f_mount(&fs,mount, 1);
         }
             if (res != FR_OK) {
                 
-                KernelConsole::Panic("FAILED_INIT_VFS");
+                KernelConsole::Panic("FAILED_INIT_VFS\r\n NO INFORMATION");
 
                 return;
             }
@@ -425,19 +426,26 @@ namespace File
         *p = 0;
         return buf;
     }
+    
+
     char* Read(string path)
     {
         static char buf[4096];
         FIL fp;
-        UINT br;
+        UINT br = 0;
 
-        if (f_open(&fp, path, FA_READ) != FR_OK) return nullptr;
+        if (f_open(&fp, path, FA_READ) != FR_OK) {
+            last_read_size = 0;
+            return nullptr;
+        }
         f_read(&fp, buf, sizeof(buf) - 1, &br);
         buf[br] = '\0';
+        last_read_size = br;
         f_close(&fp);
 
         return buf;
     }
+
 
     FRESULT Delete(string path)
     {
@@ -452,12 +460,10 @@ namespace File
     {
         return f_rename(oldPath, newPath);
     }
-    FRESULT Write(string path, string data)
+    FRESULT Write(string path, const void* data, UINT len)
     {
         FIL fil;
         UINT bytesWritten;
-        UINT len = 0;
-        while (data[len]) len++;
 
         FRESULT res = f_open(&fil, path, FA_CREATE_ALWAYS | FA_WRITE);
         if (res != FR_OK) return res;
@@ -466,6 +472,7 @@ namespace File
         f_close(&fil);
         return res;
     }
+
     FRESULT Append(string path, string data)
     {
         FIL fil;
@@ -563,17 +570,17 @@ namespace KernelConsole
         std::cout("\033[0m");
     }
 
-    void Panic(const char* reason)
+    void Panic(const char* dump)
     {
         KernelConsole::SetBackgroundColor(ConsoleColor::Blue);
         KernelConsole::DisableCursor();
         std::cls();
         
-        std::cout("\r\n :(\r\n");
-        std::cout("         Something has caused your computer to crash.\r\n");
-        std::cout("         Your computer will now Halt. You can try to investigate the issue.\r\n\r\n\r\n");
-        std::cout(" CRASH_TYPE: ");
-        std::cout(reason);
+        std::cout("Cppos sdk version ");
+        std::cout(std::version);
+        std::cout(" Has crashed. The dump given by caller is:\r\n");
+        std::cout(dump);
+        std::cout("\r\n\r\nHALTING...");
         Hal::Power::Halt();
     }
     void EnableCursor()
@@ -616,7 +623,7 @@ namespace KernelConsole
             else if(std::strcmp(input,"halt") == 0)
             {
                 std::cls();
-                KernelConsole::Panic("NORMAL_HALT");
+                KernelConsole::Panic("FORCED_CRASH");
             }
             else if(std::strcmp(input,"vers"))
             {
@@ -641,9 +648,23 @@ namespace Hal
     EfiResetWarm = 1,
     EfiResetShutdown = 2
     };
+    struct EFI_GUID {
+        uint32_t Data1;
+        uint16_t Data2;
+        uint16_t Data3;
+        uint8_t  Data4[8];
+    };
 
     struct EFI_RUNTIME_SERVICES {
-        char _pad[24 + 10 * 8]; 
+        char _pad0[24 + 8 * 8];
+        uint64_t (__attribute__((ms_abi)) *SetVariable)(
+            const char16_t* VariableName,
+            const EFI_GUID* VendorGuid,
+            uint32_t        Attributes,
+            size_t          DataSize,
+            const void*     Data
+        );
+        char _pad1[8]; // skips GetNextHighMonotonicCount (slot 9)
         void (__attribute__((ms_abi)) *ResetSystem)(
             EFI_RESET_TYPE ResetType,
             uint64_t ResetStatus,
@@ -686,5 +707,45 @@ namespace Hal
             for(;;)
                 asm("hlt");
         }
+    }
+}
+namespace UserSpace
+{
+    bool RegSysCall(uint64_t num, syscall_fn_t handler)
+    {
+        return register_syscall(num,handler);
+    }
+    __attribute__((noinline))
+    void EnterToUserCode(void (*entry)(void))
+    {
+        alignas(16) void* prev_jmp[5];
+        for (int i = 0; i < 5; ++i) prev_jmp[i] = g_fault_jmp[i];
+        bool prev_in_user = g_in_user;
+
+        g_in_user = true;
+        if (__builtin_setjmp(g_fault_jmp) == 0) {
+            userland_init_with(entry);
+        } else {
+            asm volatile("sti");
+        }
+
+        for (int i = 0; i < 5; ++i) g_fault_jmp[i] = prev_jmp[i];
+        g_in_user = prev_in_user;
+    }
+
+    void BasicUserlandStubTest()
+    {
+        userland_init();
+    }
+    void ExecuteElf(const char* file, uint64_t file_size) {
+        if (auto entry = load_elf64_pie(reinterpret_cast<const uint8_t*>(file), file_size)) {
+
+            EnterToUserCode(entry);
+        }
+    }
+    [[noreturn]] void TerminateCurrentApp()
+    {
+        g_in_user = false;
+        __builtin_longjmp(g_fault_jmp, 1);
     }
 }

@@ -4,6 +4,7 @@
 #include "flanterm.h"
 #include "flanterm_backends/fb.h"
 #include "string.h"
+#include "userland.hpp"
 enum KernelResultForCppos : int
 {
     K_RES_DEFAULT = 10,
@@ -14,13 +15,13 @@ enum KernelResultForCppos : int
 };
     
 struct string {
-    char data[512];
+    char data[2046];
     
     operator const char*() const { return data; }
     char operator[](int i) const { return data[i]; }
     string& operator=(const char* s) {
         int i = 0;
-        while (s[i] != '\0' && i < 63) { 
+        while (s[i] != '\0' && i < 2045) { 
             data[i] = s[i];              
             i++;
         }
@@ -33,17 +34,6 @@ struct string {
 
 
 };
-static const uint32_t console_rgb[8] = {
-    0x00000000, // Black (0)
-    0x00FF0000, // Red (1)
-    0x0000FF00, // Green (2)
-    0x00FFFF00, // Yellow (3)
-    0x000000FF, // Blue (4)
-    0x00FF00FF, // Magenta (5)
-    0x0000FFFF, // Cyan (6)
-    0x00FFFFFF  // White (7)
-};
-
 
     enum ConsoleColor {
     Black = 0,
@@ -55,6 +45,54 @@ static const uint32_t console_rgb[8] = {
     Cyan = 6,
     White = 7
 };
+static constexpr  uint32_t console_rgb[8] = {
+    0x00000000, // Black (0)
+    0x00FF0000, // Red (1)
+    0x0000FF00, // Green (2)
+    0x00FFFF00, // Yellow (3)
+    0x000000FF, // Blue (4)
+    0x00FF00FF, // Magenta (5)
+    0x0000FFFF, // Cyan (6)
+    0x00FFFFFF  // White (7)
+};
+enum class Colors : uint32_t {
+    Black    = console_rgb[0],
+    Red      = console_rgb[1],
+    Green    = console_rgb[2],
+    Yellow   = console_rgb[3],
+    Blue     = console_rgb[4],
+    Magenta  = console_rgb[5],
+    Cyan     = console_rgb[6],
+    White    = console_rgb[7],
+
+    DarkGray = (85u << 16) | (85u << 8) | 85u,
+    Orange   = (255u << 16) | (165u << 8) | 0u,
+    Surface  = (24u << 16) | (24u << 8) | 27u,
+};
+namespace Color {
+
+constexpr uint32_t RgbTo32int(uint8_t r, uint8_t g, uint8_t b) {
+    return (static_cast<uint32_t>(r) << 16) |
+           (static_cast<uint32_t>(g) << 8)  |
+           static_cast<uint32_t>(b);
+}
+
+
+
+constexpr uint32_t fromConsole(ConsoleColor c) {
+    auto idx = static_cast<unsigned>(c);
+    return idx < 8 ? console_rgb[idx] : 0x00FFFFFF;
+}
+
+constexpr Colors fromRgb(uint8_t r, uint8_t g, uint8_t b) {
+    return static_cast<Colors>(
+        (static_cast<uint32_t>(r) << 16) |
+        (static_cast<uint32_t>(g) << 8)  |
+        static_cast<uint32_t>(b)
+    );
+}
+}
+
 namespace Font16
 {
     // Complete 8x16 ASCII font table (ASCII 32 ' ' through 126 '~')
@@ -164,13 +202,13 @@ namespace Canvas
     static bool HasDefaultFont = false;
     void Init();
     
-    void DrawPixel(uint64_t x, uint64_t y, uint32_t color);
+    void DrawPixel(uint64_t x, uint64_t y, Colors color);
     void DrawBMP(const char* bmp_raw, int dest_x, int dest_y, int dest_w, int dest_h);
-    void DrawRect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, ConsoleColor color);
-    void Clear(ConsoleColor color = ConsoleColor::Black);
+    void DrawRect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, Colors color);
+    void Clear(Colors color = Colors::Black);
 
     bool IsMouseOn(int x, int y, int width, int height);
-    inline void DrawChar(int x, int y, char c, ConsoleColor color)
+    inline void DrawChar(int x, int y, char c, Colors color)
     {
         if (c < 32 || c > 126) return;
         const uint8_t* glyph = Font16::font8x16[c - 32];
@@ -188,7 +226,7 @@ namespace Canvas
         }
     }
 
-    inline void DrawString(int x, int y, const char* str, ConsoleColor color)
+    inline void DrawString(int x, int y, const char* str,  Colors color)
     {
         int cursorX = x;
         for (int i = 0; str[i] != '\0'; i++)
@@ -232,9 +270,10 @@ namespace File
 {
     void InitVFS(string mntpath);
     char* GetAllFiles();
+    inline UINT last_read_size = 0;
     char* Read(string path);
     bool Exists(string path);
-    FRESULT Write(string path, string data);
+    FRESULT Write(string path, const void* data, UINT len);
     FRESULT Append(string path, string data);
     FRESULT Rename(string oldPath, string newPath);
     FRESULT Delete(string path);
@@ -250,7 +289,7 @@ namespace Directory
     FRESULT Delete(string name);
 }
 namespace std {
-    inline const char* version = "1.0.39";
+    inline const char* version = "1.0.40";
     bool is_null_or_empty(string s);
     void init();
     KernelResultForCppos DisableCanvas();
@@ -270,7 +309,7 @@ namespace std {
 }
 namespace KernelConsole
 {
-    void Panic(const char* reason);
+    void Panic(const char* dump);
     void debugSh(const char* prompt);
     void EnableCursor();
     void DisableCursor();
@@ -285,4 +324,14 @@ namespace Hal
         void Shutdown();
         void Reboot();
     }
+}
+namespace UserSpace
+{
+    alignas(16) inline void* g_fault_jmp[5]{};
+    inline volatile bool g_in_user = false;
+    bool RegSysCall(uint64_t num, syscall_fn_t handler);
+    void EnterToUserCode(void (*entry)(void));
+    void BasicUserlandStubTest();
+    void ExecuteElf(const char* file, uint64_t file_size);
+    [[noreturn]] void TerminateCurrentApp();
 }
