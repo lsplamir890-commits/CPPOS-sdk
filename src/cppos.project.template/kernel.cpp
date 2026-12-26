@@ -12,6 +12,7 @@ namespace kernel
         File::InitVFS("0:"); //IT MUST BE 0: OR IT WONT WORK
         //the storage drivers currently are: ACHI (SATA)
         std::cout("CPPOS sdk booted succesfully (RING 0)\r\n");
+        
     }
     extern "C" void Run()
     {

@@ -289,7 +289,7 @@ namespace Directory
     FRESULT Delete(string name);
 }
 namespace std {
-    inline const char* version = "1.0.40";
+    inline const char* version = "1.0.41";
     bool is_null_or_empty(string s);
     void init();
     KernelResultForCppos DisableCanvas();

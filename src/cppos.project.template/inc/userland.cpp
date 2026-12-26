@@ -2,6 +2,8 @@
 #include "limine.h"
 #include "stdlib.hpp"
 
+// Reuse the single Limine HHDM request defined in inc/ahci.cpp
+// (Limine panics if two requests with LIMINE_HHDM_REQUEST_ID exist).
 extern volatile struct limine_hhdm_request ahci_hhdm_req;
 
 namespace {
@@ -24,6 +26,7 @@ namespace {
         uint16_t iopb_offset;
     };
 
+    // Frame pushed by syscall_entry_stub
     struct SyscallFrame {
         uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
         uint64_t rbp, rdi, rsi, rdx, rcx, rbx, rax;
@@ -41,6 +44,7 @@ namespace {
     constexpr uint32_t MSR_LSTAR    = 0xC0000082u;
     constexpr uint32_t MSR_FMASK    = 0xC0000084u;
 
+    // Room for Limine's existing GDT + optional KCode/KData + UCode32/UData/UCode64 + TSS
     alignas(16) uint8_t g_gdt_buf[256];
     TSS64               g_tss = {};
         constexpr uint64_t MAX_NEST   = 4;
@@ -84,6 +88,7 @@ namespace {
         asm volatile("wrmsr" : : "c"(msr), "a"(lo), "d"(hi));
     }
 
+    // ---- Helper: copy Limine's GDT and append SYSRET-ordered user descriptors + TSS ----
     void setup_gdt_from_limine() {
         DescriptorPtr old_gdtr = {};
         asm volatile("sgdt %0" : "=m"(old_gdtr));
@@ -152,6 +157,7 @@ namespace {
         asm volatile("ltr %w0" : : "r"(g_tss_sel) : "memory");
     }
 
+    // ---- Helper: mark a virtual page user-accessible in Limine's page tables ----
 void allow_user_page(uint64_t virt) {
     if (!ahci_hhdm_req.response) return;
     uint64_t hhdm = ahci_hhdm_req.response->offset;
@@ -159,6 +165,7 @@ void allow_user_page(uint64_t virt) {
     uint64_t cr3 = 0;
     asm volatile("mov %%cr3, %0" : "=r"(cr3));
 
+    // bit 1 = writable, bit 2 = user, bit 63 = no-execute (clear it)
     constexpr uint64_t FLAGS = (1ULL << 1) | (1ULL << 2);
     constexpr uint64_t NX    = (1ULL << 63);
 
@@ -203,6 +210,7 @@ void allow_user_page(uint64_t virt) {
         allow_user_range(s, N);
     }
 
+    // ---- SYSCALL (0x0F 0x05) entry & dispatcher ----
     extern "C" void userland_syscall_dispatch(SyscallFrame* f) {
         uint64_t num = f->rax;
         

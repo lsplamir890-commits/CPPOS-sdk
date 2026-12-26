@@ -10,7 +10,7 @@ typedef unsigned int uint32_t;
 extern "C" {
     #include "flanterm_backends/fb.h"
 }
-
+//#include "idt.hpp"
 #include "string.h"
 #include <stdint.h>
 #include "userland.hpp"
@@ -25,7 +25,9 @@ static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
     .revision = 0
 };
-
+    namespace idt {
+        extern void (*usb_pump_hook)();
+    }
 namespace std {
     struct flanterm_context *ft_ctx = nullptr;
 volatile char key_buf[64];
@@ -105,7 +107,15 @@ volatile int  key_head = 0, key_tail = 0;
 
 
     char getchar() {
-        while (key_head == key_tail) asm volatile("hlt");
+        while (key_head == key_tail) {
+            if (idt::usb_pump_hook) {
+                asm volatile("cli");
+                idt::usb_pump_hook();
+                asm volatile("sti");
+            }
+            asm volatile("pause");
+        }
+
         char c = key_buf[key_tail];
         key_tail = (key_tail + 1) % 64;
 
@@ -116,6 +126,7 @@ volatile int  key_head = 0, key_tail = 0;
         }
         return c;
     }
+
 
 
     string readline() {

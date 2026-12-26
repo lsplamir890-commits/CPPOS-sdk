@@ -16,4 +16,4 @@ del isoroot\boot\kernel.elf
 copy kernel.elf isoroot\boot\kernel.elf > nul
 del isoroot\boot\limine\limine.conf > nul
 cd ../..
-copy bootloader\limine.conf bin\cppos\isoroot\boot\limine\limine.conf > nul
+copy bootloader\limine.conf bin\cppos\isoroot\boot\limine\limine.conf

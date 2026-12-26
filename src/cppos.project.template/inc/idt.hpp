@@ -132,6 +132,30 @@ __attribute__((naked)) static void gpf_irq_stub() {
         ::: "memory"
     );
 }
+    inline void (*usb_pump_hook)() = nullptr;
+    inline bool usb_kbd_on         = false;
+    inline bool usb_mouse_on       = false;
+
+
+    extern "C" __attribute__((used)) inline void usb_timer_handler_cpp() {
+        if (usb_pump_hook) usb_pump_hook();
+        outb(0x20, 0x20);
+    }
+
+
+    __attribute__((naked)) static void timer_irq_stub() {
+        asm volatile(
+            "push %%rax; push %%rcx; push %%rdx; push %%rsi; push %%rdi;"
+            "push %%r8;  push %%r9;  push %%r10; push %%r11;"
+            "cld;"
+            "call usb_timer_handler_cpp;"
+            "pop %%r11;  pop %%r10;  pop %%r9;   pop %%r8;"
+            "pop %%rdi;  pop %%rsi;  pop %%rdx;  pop %%rcx; pop %%rax;"
+            "iretq;"
+            ::: "memory"
+        );
+    }
+
     inline void init() {
         for (int i = 0; i < 32; i++) {
             set_gate(i, (void*)default_panic);
@@ -172,9 +196,14 @@ set_gate(14, (void*)panic_pf);
         wait_w(); outb(0x60, 0xF4);
         wait_r(); inb(0x60);
 
-        // Unmask IRQ1 (keyboard) + IRQ2 (cascade) on Master, and IRQ12 (mouse) on Slave
-        outb(0x21, 0xF9);
-        outb(0xA1, 0xEF);
+        // // Unmask IRQ1 (keyboard) + IRQ2 (cascade) on Master, and IRQ12 (mouse) on Slave
+        // outb(0x21, 0xF9);
+        // outb(0xA1, 0xEF);
+        // Disable PS/2 keyboard (IRQ1) + PS/2 mouse (IRQ12); keep IRQ0 timer enabled
+        outb(0x21, 0xFE);
+        outb(0xA1, 0xFF);
+
+        set_gate(32, (void*)timer_irq_stub);
 
         set_gate(33, (void*)keyboard_irq_stub);
         set_gate(44, (void*)mouse_irq_stub);
